@@ -11,6 +11,7 @@ permissions:
 jobs:
   build-and-push:
     runs-on: ubuntu-latest
+
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -20,20 +21,24 @@ jobs:
         with:
           python-version: "3.11"
 
-      - name: Install dependencies
-        run: pip install requests
+      - name: Install dependencies and Playwright Chromium
+        run: |
+          python -m pip install --upgrade pip
+          pip install playwright
+          playwright install chromium
+          playwright install-deps chromium
 
       - name: Run atom.py
         run: python atom.py
 
-      - name: Commit and push atom.m3u
+      - name: Commit and push changes
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add atom.m3u
+          git add -A
           if git diff --staged --quiet; then
-            echo "Değişiklik yok, commit atlandı."
+            echo "Değişiklik veya yeni dosya oluşmadı, push atlandı."
           else
-            git commit -m "chore: update atom.m3u [skip ci]"
+            git commit -m "Update atom M3U playlist"
             git push
           fi
