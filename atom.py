@@ -1,159 +1,207 @@
+import os
 import re
-import requests
+import time
+from playwright.sync_api import sync_playwright
 
-START_URL = "https://url24.link/AtomSporTV"
-FALLBACK_DOMAIN = "https://www.atomsportv480.top"
 OUTPUT_FILE = "atom.m3u"
+INDIVIDUAL_DIR = "atom"
 
 GREEN = "\033[92m"
 RESET = "\033[0m"
 
-HEADERS = {
-    "Accept": "*/*",
-    "Accept-Encoding": "gzip, deflate",
-    "Accept-Language": "tr-TR,tr;q=0.8",
-    "Connection": "keep-alive",
-    "User-Agent": (
-        "Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 "
-        "(KHTML, like Gecko) Chrome/138.0.0.0 Mobile Safari/537.36"
-    ),
-    "Referer": "https://url24.link/",
-}
 
+def get_channel_m3u8_with_browser(channel_id):
+    """Playwright kullanarak tarayıcı tabanlı m3u8 / stream linkini yakala"""
+    base_domain = "https://www.atomsportv520.top"
+    target_url = f"{base_domain}/matches?id={channel_id}"
+    captured_url = None
 
-def get_base_domain() -> str:
-    """Ana domain'i yönlendirmeleri takip ederek bul."""
-    try:
-        r1 = requests.get(
-            START_URL, headers=HEADERS, allow_redirects=False, timeout=10
+    with sync_playwright() as p:
+        browser = p.chromium.launch(
+            headless=True,
+            args=["--no-sandbox", "--disable-dev-shm-usage"],
         )
-        loc1 = r1.headers.get("location")
-        if not loc1:
-            return FALLBACK_DOMAIN
 
-        r2 = requests.get(
-            loc1, headers=HEADERS, allow_redirects=False, timeout=10
+        context = browser.new_context(
+            user_agent="Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0.0.0 Safari/537.36"
         )
-        loc2 = r2.headers.get("location")
-        if loc2:
-            base_domain = loc2.strip().rstrip("/")
-            print(f"Ana Domain: {base_domain}")
-            return base_domain
+        context.set_extra_http_headers({
+            "Referer": "https://url24.link/",
+            "Origin": base_domain,
+        })
 
-        return loc1.strip().rstrip("/")
-    except Exception as e:
-        print(f"Domain hatası: {e}")
-        return FALLBACK_DOMAIN
+        page = context.new_page()
 
+        def handle_request(request):
+            nonlocal captured_url
+            if ".m3u8" in request.url or "manifest" in request.url:
+                if not captured_url:
+                    captured_url = request.url
 
-def get_channel_m3u8(channel_id: str, base_domain: str) -> str | None:
-    """Kanal ID'si üzerinden m3u8 linkini çıkar."""
-    try:
-        matches_url = f"{base_domain}/matches?id={channel_id}"
-        res = requests.get(matches_url, headers=HEADERS, timeout=10)
-        res.raise_for_status()
-        html = res.text
+        page.on("request", handle_request)
 
-        fetch_match = re.search(r"""fetch\(\s*['"]([^'"]+)['"]""", html)
-        if not fetch_match:
-            return None
+        try:
+            page.goto(target_url, timeout=15000, wait_until="domcontentloaded")
+            page.wait_for_timeout(4000)
 
-        fetch_url = fetch_match.group(1).strip()
-        if not fetch_url.startswith("http"):
-            fetch_url = f"{base_domain}/{fetch_url.lstrip('/')}"
-        if not fetch_url.endswith(channel_id):
-            fetch_url = f"{fetch_url}{channel_id}"
+            if not captured_url:
+                content = page.content()
+                match = re.search(r'(https?://[^\s\'"]+?\.m3u8[^\s\'"]*)', content)
+                if match:
+                    captured_url = match.group(1).replace("\\", "")
+        except Exception:
+            pass
+        finally:
+            browser.close()
 
-        custom_headers = HEADERS.copy()
-        custom_headers["Origin"] = base_domain
-        custom_headers["Referer"] = f"{base_domain}/"
-
-        res2 = requests.get(fetch_url, headers=custom_headers, timeout=10)
-        res2.raise_for_status()
-        fetch_data = res2.text
-
-        m3u8_match = re.search(
-            r'"(?:deismackanal|stream|url|source)"\s*:\s*"([^"]+\.m3u8[^"]*)"',
-            fetch_data,
-        )
-        if m3u8_match:
-            return m3u8_match.group(1).replace("\\/", "/").replace("\\", "")
-
-        return None
-    except Exception:
-        return None
+        return captured_url
 
 
-def get_all_possible_channels() -> list[dict]:
-    """TV kanal ID listesini oluştur."""
-    tv_channels = [
-        ("bein-sports-1", "BEIN SPORTS 1"),
-        ("bein-sports-2", "BEIN SPORTS 2"),
-        ("bein-sports-3", "BEIN SPORTS 3"),
-        ("bein-sports-4", "BEIN SPORTS 4"),
-        ("s-sport", "S SPORT"),
-        ("s-sport-2", "S SPORT 2"),
-        ("tivibu-spor-1", "TİVİBU SPOR 1"),
-        ("tivibu-spor-2", "TİVİBU SPOR 2"),
-        ("tivibu-spor-3", "TİVİBU SPOR 3"),
-        ("trt-spor", "TRT SPOR"),
-        ("trt-yildiz", "TRT YILDIZ"),
-        ("trt1", "TRT 1"),
-        ("aspor", "ASPOR"),
-    ]
-
+def get_all_channels():
+    """Sadece TV kanallarının ID ve isim listesi"""
     return [
-        {"id": cid, "name": name, "group": "TV Kanalları"}
-        for cid, name in tv_channels
+        ("bein-sports-1", "BEIN SPORTS 1-A"),
+        ("bein-sports-2", "BEIN SPORTS 2-A"),
+        ("bein-sports-3", "BEIN SPORTS 3-A"),
+        ("bein-sports-4", "BEIN SPORTS 4-A"),
+        ("bein-sports-5", "BEIN SPORTS 5-A"),
+        ("bein-sports-max-1", "BEIN SPORTS MAX 1-A"),
+        ("bein-sports-max-2", "BEIN SPORTS MAX 2-A"),
+        ("s-sport", "S SPORT-A"),
+        ("s-sport-2", "S SPORT 2-A"),
+        ("a-spor", "A SPOR-A"),
     ]
 
 
-def test_channels(channels: list[dict], base_domain: str) -> list[dict]:
-    """Kanalları test et ve çalışanları döndür."""
-    print(f"\n{len(channels)} kanal test ediliyor...")
-    working = []
+def save_individual_m3u8_files(working_channels):
+    """Bulunan her kanal için 'atom' klasörü içinde ayrı bir .m3u8 dosyası oluşturur"""
+    os.makedirs(INDIVIDUAL_DIR, exist_ok=True)
+    saved_count = 0
 
-    for i, ch in enumerate(channels, start=1):
-        print(f"{i:2d}. {ch['name']}...", end=" ", flush=True)
-        m3u8_url = get_channel_m3u8(ch["id"], base_domain)
-        if m3u8_url:
-            print(f"{GREEN}✓{RESET}")
-            working.append({**ch, "url": m3u8_url})
-        else:
-            print("✗")
-
-    return working
-
-
-def create_m3u(working_channels: list[dict], base_domain: str) -> None:
-    """atom.m3u dosyasını yaz."""
-    with open(OUTPUT_FILE, "w", encoding="utf-8") as f:
-        f.write("#EXTM3U\n")
-        for ch in working_channels:
+    for ch in working_channels:
+        url = ch.get("url", "").strip()
+        if not url:
+            continue
+        safe_id = re.sub(r"[^a-zA-Z0-9_-]", "_", ch["id"].strip())
+        file_path = os.path.join(INDIVIDUAL_DIR, f"{safe_id}.m3u8")
+        with open(file_path, "w", encoding="utf-8") as f:
+            f.write("#EXTM3U\n")
             f.write(
-                f'#EXTINF:-1 tvg-id="{ch["id"]}" tvg-name="{ch["name"]}" '
-                f'group-title="{ch["group"]}",{ch["name"]}\n'
+                f'#EXTINF:-1 tvg-id="{ch["id"]}" tvg-name="{ch["name"]}" group-title="Spor",{ch["name"]}\n'
             )
-            f.write(f"#EXTVLCOPT:http-referrer={base_domain}/\n")
-            f.write(f'#EXTVLCOPT:http-user-agent={HEADERS["User-Agent"]}\n')
-            f.write(f'{ch["url"]}\n')
+            f.write(f"{url}\n")
+        saved_count += 1
 
-    print(f"\n{GREEN}[✓] {OUTPUT_FILE} oluşturuldu ({len(working_channels)} kanal).{RESET}")
+    print(
+        f"{GREEN}[✓] '{INDIVIDUAL_DIR}' klasörüne {saved_count} adet kanal .m3u8 dosyası kaydedildi.{RESET}"
+    )
 
 
-def main() -> None:
-    print(f"{GREEN}AtomSporTV M3U Oluşturucu{RESET}")
-    print("=" * 60)
+def update_m3u(working_channels):
+    """Mevcut M3U dosyasını bozmadan SADECE eşleşen kanal adlarını ve linklerini günceller/ekler"""
+    print(f"\nM3U dosyası taranıyor ve güncelleniyor: {OUTPUT_FILE}...")
 
-    base_domain = get_base_domain()
-    channels = get_all_possible_channels()
-    working = test_channels(channels, base_domain)
+    new_channels_dict = {
+        ch["name"].strip().lower(): {
+            "id": ch["id"],
+            "name": ch["name"],
+            "url": ch["url"].strip(),
+            "group": "Spor",
+        }
+        for ch in working_channels
+        if "url" in ch
+    }
 
-    if not working:
-        print("\n❌ Hiç çalışan kanal bulunamadı; mevcut M3U korunuyor.")
+    if not os.path.exists(OUTPUT_FILE):
+        with open(OUTPUT_FILE, "w", encoding="utf-8") as f:
+            f.write("#EXTM3U\n")
+            for ch in working_channels:
+                f.write(
+                    f'#EXTINF:-1 tvg-id="{ch["id"]}" tvg-name="{ch["name"]}" group-title="Spor",{ch["name"]}\n'
+                )
+                f.write(f'{ch["url"]}\n\n')
+        print(f"{GREEN}[✓] Yeni M3U dosyası oluşturuldu.{RESET}")
         return
 
-    create_m3u(working, base_domain)
+    with open(OUTPUT_FILE, "r", encoding="utf-8", errors="ignore") as f:
+        lines = f.readlines()
+
+    updated_lines = []
+    updated_count = 0
+    processed_channels = set()
+
+    i = 0
+    while i < len(lines):
+        line = lines[i]
+        stripped = line.strip()
+
+        if stripped.startswith("#EXTINF"):
+            if "," in stripped:
+                channel_name = stripped.rsplit(",", 1)[1].strip().lower()
+                if channel_name in new_channels_dict:
+                    ch_info = new_channels_dict[channel_name]
+                    processed_channels.add(channel_name)
+                    updated_line = (
+                        f'#EXTINF:-1 tvg-id="{ch_info["id"]}" tvg-name="{ch_info["name"]}" '
+                        f'group-title="Spor",{ch_info["name"]}\n'
+                    )
+                    updated_lines.append(updated_line)
+                    i += 1
+                    if i < len(lines):
+                        updated_lines.append(ch_info["url"] + "\n")
+                        updated_count += 1
+                    i += 1
+                    continue
+
+            updated_lines.append(line)
+            i += 1
+        else:
+            updated_lines.append(line)
+            i += 1
+
+    added_new_count = 0
+    for ch_name_lower, ch_data in new_channels_dict.items():
+        if ch_name_lower not in processed_channels:
+            updated_lines.append(
+                f'\n#EXTINF:-1 tvg-id="{ch_data["id"]}" tvg-name="{ch_data["name"]}" '
+                f'group-title="Spor",{ch_data["name"]}\n'
+            )
+            updated_lines.append(ch_data["url"] + "\n")
+            added_new_count += 1
+
+    with open(OUTPUT_FILE, "w", encoding="utf-8") as f:
+        f.writelines(updated_lines)
+
+    print(
+        f"{GREEN}[✓] M3U güncellendi! {updated_count} kanalın linki yenilendi, "
+        f"{added_new_count} yeni kanal eklendi. Diğer kanallarınız korundu.{RESET}"
+    )
+
+
+def main():
+    print(f"{GREEN}AtomSporTV Playwright M3U Güncelleyici{RESET}")
+    print("=" * 60)
+
+    channels = get_all_channels()
+    working_channels = []
+
+    print(f"\n{len(channels)} kanal taranıyor...")
+    for i, (cid, name) in enumerate(channels):
+        print(f"{i+1:2d}. {name}...", end=" ", flush=True)
+        url = get_channel_m3u8_with_browser(cid)
+        if url:
+            print(f"{GREEN}✓ Bulundu{RESET}")
+            working_channels.append({"id": cid, "name": name, "url": url})
+        else:
+            print("✗ Bulunamadı")
+        time.sleep(0.3)
+
+    if not working_channels:
+        print("\n❌ Hiçbir kanal linki yakalanamadı. M3U dosyasına dokunulmadı.")
+        return
+
+    save_individual_m3u8_files(working_channels)
+    update_m3u(working_channels)
 
 
 if __name__ == "__main__":
