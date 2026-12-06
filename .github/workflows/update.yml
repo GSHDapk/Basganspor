@@ -1,36 +1,39 @@
-name: M3U Auto Update
+name: Update AtomSporTV M3U
 
 on:
-  workflow_dispatch:
   schedule:
-    - cron: '*/30 * * * *'
+    - cron: "*/30 * * * *"
+  workflow_dispatch:
 
 permissions:
   contents: write
 
 jobs:
-  update:
+  build-and-push:
     runs-on: ubuntu-latest
-
     steps:
-      - name: Checkout
+      - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Python kurulumu
+      - name: Set up Python
         uses: actions/setup-python@v5
         with:
-          python-version: '3.12'
+          python-version: "3.11"
 
-      - name: Kutuphaneleri yukle
+      - name: Install dependencies
         run: pip install requests
 
-      - name: Python calistir
+      - name: Run atom.py
         run: python atom.py
 
-      - name: Dosyayi guncelle
+      - name: Commit and push atom.m3u
         run: |
           git config user.name "github-actions[bot]"
-          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add atom.m3u
-          git diff --cached --quiet || git commit -m "M3U otomatik guncellendi"
-          git push
+          if git diff --staged --quiet; then
+            echo "Değişiklik yok, commit atlandı."
+          else
+            git commit -m "chore: update atom.m3u [skip ci]"
+            git push
+          fi
