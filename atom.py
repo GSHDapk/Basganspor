@@ -12,7 +12,7 @@ RESET = "\033[0m"
 
 def get_channel_m3u8_with_browser(channel_id):
     """Playwright kullanarak tarayıcı tabanlı m3u8 / stream linkini yakala"""
-    base_domain = "https://www.atomsportv520.top"
+    base_domain = "https://url24.link/AtomSporTV"
     target_url = f"{base_domain}/matches?id={channel_id}"
     captured_url = None
 
